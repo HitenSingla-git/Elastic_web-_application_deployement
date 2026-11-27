@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elastic Web App</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1c1f24; --muted:#6b7280; --accent:#2563eb; --line:#e5e7eb; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171c; --card:#1d2128; --text:#e8eaed; --muted:#9aa0a6; --accent:#60a5fa; --line:#2b313a; }
+  }
+  body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:640px; margin:0 auto; padding:24px 16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
+  h1 { font-size:1.4rem; margin:0 0 12px; }
+  .badge { display:inline-block; padding:6px 12px; border-radius:8px; color:#fff; font-family:monospace; }
+  .muted { color:var(--muted); font-size:.9rem; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:8px 14px; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--muted); border:1px solid var(--line); }
+  input { padding:8px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); width:60%; }
+  li { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--line); }
+  li.done span { text-decoration:line-through; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <h1>Elastic Web App</h1>
+    <p class="muted">Served by instance (refresh to watch the load balancer rotate):</p>
+    <span class="badge" id="badge">{{ info.instance_id }}</span>
+    <p class="muted">Availability zone: {{ info.az }}</p>
+  </div>
+
+  <div class="card">
+    <strong>Generate load</strong>
+    <p class="muted">Each click burns CPU for 2 seconds on whichever instance answers.</p>
+    <button onclick="burn()">Send load request</button>
+    <span class="muted" id="loadResult"></span>
+  </div>
+
+  <div class="card">
+    <strong>Tasks (stored in DynamoDB)</strong>
+    <p><input id="title" placeholder="New task"> <button onclick="addTask()">Add</button></p>
+    <ul id="list" style="list-style:none;padding:0"></ul>
+  </div>
+</main>
+<script>
+  // colour the badge by instance id so different servers look different
+  const id = document.getElementById('badge').textContent;
+  let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 360;
+  document.getElementById('badge').style.background = 'hsl(' + h + ',60%,40%)';
+
+  async function burn() {
+    const out = document.getElementById('loadResult');
+    out.textContent = ' working...';
+    const r = await fetch('/load?seconds=2');
+    const d = await r.json();
+    out.textContent = ' done on ' + d.instance_id;
+  }
+  async function refresh() {
+    const r = await fetch('/api/tasks');
+    const items = await r.json();
+    const ul = document.getElementById('list');
+    ul.innerHTML = '';
+    items.forEach(t => {
+      const li = document.createElement('li');
+      if (t.done) li.className = 'done';
+      const span = document.createElement('span');
+      span.textContent = t.title;
+      span.onclick = async () => { await fetch('/api/tasks/' + t.id, {method:'PUT'}); refresh(); };
+      const del = document.createElement('button');
+      del.className = 'ghost'; del.textContent = 'delete';
+      del.onclick = async () => { await fetch('/api/tasks/' + t.id, {method:'DELETE'}); refresh(); };
+      li.append(span, del);
+      ul.appendChild(li);
+    });
+  }
+  async function addTask() {
+    const el = document.getElementById('title');
+    if (!el.value.trim()) return;
+    await fetch('/api/tasks', {method:'POST', headers:{'Content-Type':'application/json'},
+                               body: JSON.stringify({title: el.value})});
+    el.value = ''; refresh();
+  }
+  refresh();
+</script>
+</body>
+</html>
